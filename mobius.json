@@ -1,0 +1,396 @@
+{
+  "id": "libresprite",
+  "name": "Libre Art",
+  "version": "0.4.0",
+  "description": "Agents make game art for you: animated characters, layered scenes, items, textures and effects as true pixel art, ready for your game engine.",
+  "entry": "index.jsx",
+  "icon": "icon.png",
+  "store": {
+    "tagline": "Agents make game-ready pixel art for you — animated characters, scenes, items and effects.",
+    "description": "Libre Art is a studio where agents make the pixel art for your game. Describe what you want — a character, a layered background, a set of items, a seamless ground texture, or an animated effect — and an agent paints it, turns it into true pixel art (one colour per square, at an exact height), and keeps every frame of an animation on the same feet and in the same palette.\n\nEverything comes out ready for your engine. Each artwork downloads as a pack with the layered source file, a sprite sheet with Aseprite-style JSON that Phaser, Godot and Unity can import, single frames, separate layers and GIFs, so you can drop it straight into your game.\n\nThe app has three screens: a gallery of everything you've made, a New art screen to start something, and one page per artwork where you ask for changes, read the short artist's note and download the pack. Characters can walk, idle and turn to face other directions; scenes build up in layers and can be made to scroll without a seam; items can be cut from a single painting in batches; and there is a library of hundreds of ready animated effects to pick from.\n\nWho it's for: game designers and developers who want quick, consistent, true pixel-art assets without drawing them by hand.\n\nWhat stays private: your artwork lives only in your own Möbius, in this app's storage. The painting runs on your own connected ChatGPT, so there is no extra charge, and nothing is shared or published by the app. The files you download are yours — you decide if and when anything leaves.",
+    "screenshots": [
+      {
+        "src": "static/store/character.png",
+        "alt": "The New art screen with Character chosen: a row of art-kind icons, a description field reading 'A friendly robot courier with a glowing antenna and a little backpack', and animation buttons (Idle and Walk selected, plus Run, Attack, Hurt, Jump, Death).",
+        "label": "Describe a character and pick its animations"
+      },
+      {
+        "src": "static/store/scene.png",
+        "alt": "The New art screen with Scene chosen and a prompt reading 'A misty pine forest at dawn with soft light through the trees', showing a 'Scrolls sideways' Yes/No toggle and a versions picker.",
+        "label": "Build a scene that can scroll without a seam"
+      },
+      {
+        "src": "static/store/options.png",
+        "alt": "The character options expanded: Game view (Side or Top-down), Height (48, 72 or 96 pixels), number of versions to make, and a 'Same style as' menu to match an earlier piece.",
+        "label": "Fine-tune the view, size and style"
+      }
+    ],
+    "category": "create"
+  },
+  "offline_capable": false,
+  "permissions": {},
+  "service": {
+    "id": "libresprite",
+    "entry": "service.py",
+    "concurrency": 4
+  },
+  "setup": {
+    "steps": [
+      "server/setup.py"
+    ]
+  },
+  "source_files": [
+    "Gallery.jsx",
+    "NewArt.jsx",
+    "Artwork.jsx",
+    "art.js",
+    "kinds.js",
+    "styles.js",
+    "artist.md",
+    "service.py",
+    "server/setup.py",
+    "server/jail.py",
+    "server/studio.py",
+    "server/ase.py",
+    "server/paint.py",
+    "server/forge.py",
+    "requirements.lock",
+    "server/draw.js",
+    "README.md"
+  ],
+  "embeds_agent": true,
+  "agent": {
+    "scope": "read",
+    "allow_tools": [
+      "libresprite.paint",
+      "libresprite.draw"
+    ],
+    "reason": "Paints and draws the game art you ask for."
+  },
+  "tools": [
+    {
+      "name": "paint",
+      "description": "Make game-quality pixel art: a strong image model paints, the painting is read back as true pixels, and the result joins the owner's Libre Art artwork with engine-ready exports. Returns `look_at`, a picture to open and judge, plus facts and warnings. Takes 1 to 5 minutes. `make`:\n- character: one standing sprite (words, height, facing, like, palette). Starts the artwork over.\n- move: a new animation of that character (name, words, keys, loop, between, ms, keep, limbs, from_stand, base, head). The same name replaces it.\n- mend: paint up to 3 wrong drawings of a move again (name, wrong).\n- breathe: a calm idle loop from the standing sprite, seconds only (name, base).\n- view: the same character from another side as a new still clip (facing, name, words); use that clip as `base` for moves in that direction.\n- change: one change to a character's standing sprite, a scene layer or a texture; everything else stays (words, layer, base).\n- scene: a layered background (words, layers farthest first, shape, like, palette).\n- repeat: makes the layers of a finished scene run on sideways without a seam (layer for one only).\n- ground: a seamless square texture (words, size 64, 96 or 128).\n- items: up to 25 separate objects from one painting (things, size, words for a shared style).\n- effects: search the library of 244 ready animated effects (words). effect: take one (effect id, fps, palette from dark to light).\n- note: your closing words to the owner, shown under the artwork (words, one line of at most 140 characters).",
+      "input_schema": {
+        "type": "object",
+        "required": [
+          "make"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "make": {
+            "type": "string",
+            "description": "What to do.",
+            "enum": [
+              "character",
+              "move",
+              "mend",
+              "breathe",
+              "view",
+              "change",
+              "scene",
+              "repeat",
+              "ground",
+              "items",
+              "effects",
+              "effect",
+              "note"
+            ]
+          },
+          "art_id": {
+            "type": "string",
+            "description": "The artwork to work on. Leave out to start a new one."
+          },
+          "title": {
+            "type": "string",
+            "description": "Short name shown to the owner.",
+            "maxLength": 80
+          },
+          "words": {
+            "type": "string",
+            "description": "What to paint or change, in plain, concrete words.",
+            "maxLength": 4000
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 24,
+            "maximum": 140,
+            "description": "character: exact height in pixels, feet to top."
+          },
+          "facing": {
+            "type": "string",
+            "description": "character: right, left, front, back or down (top-down game). view: right, left, front or back.",
+            "enum": [
+              "right",
+              "left",
+              "front",
+              "back",
+              "down"
+            ]
+          },
+          "like": {
+            "type": "string",
+            "description": "Id of another artwork whose style to match."
+          },
+          "palette": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 2,
+            "maxItems": 64,
+            "description": "Only these #rrggbb colours. Leave out for the painter's own."
+          },
+          "layers": {
+            "type": "array",
+            "maxItems": 5,
+            "description": "scene: the scrolling layers, farthest first. Leave out for one flat picture.",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "words"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Short name."
+                },
+                "words": {
+                  "type": "string",
+                  "description": "What belongs to this layer."
+                }
+              }
+            }
+          },
+          "layer": {
+            "type": "string",
+            "description": "change, repeat: the name of the one layer to work on."
+          },
+          "shape": {
+            "type": "string",
+            "description": "scene: wide (default), tall or square.",
+            "enum": [
+              "wide",
+              "tall",
+              "square"
+            ]
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 16,
+            "maximum": 128,
+            "description": "ground: 64, 96 or 128. items: about how large each object is, 16 to 96."
+          },
+          "things": {
+            "type": "array",
+            "maxItems": 25,
+            "items": {
+              "type": "string"
+            },
+            "description": "items: entries like \"potion: red health potion in a round bottle\"."
+          },
+          "name": {
+            "type": "string",
+            "description": "move, breathe, view, mend: the clip's name, such as walk or attack.",
+            "maxLength": 30
+          },
+          "keys": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 6,
+            "items": {
+              "type": "string"
+            },
+            "description": "move: one full sentence for each key drawing: where each leg, arm, the body and held things are."
+          },
+          "between": {
+            "type": "array",
+            "maxItems": 6,
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "description": "move: in-betweens for smoother motion, one entry for each gap between keys (with loop the last leads back to the first): what is happening halfway, or null for none."
+          },
+          "loop": {
+            "type": "boolean",
+            "description": "move: true for walks, runs and idles."
+          },
+          "from_stand": {
+            "type": "boolean",
+            "description": "move without loop: begin with the standing sprite."
+          },
+          "ms": {
+            "description": "move: milliseconds for each key drawing: one number, or a list with one for each key.",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                },
+                "maxItems": 6
+              }
+            ]
+          },
+          "keep": {
+            "type": "string",
+            "description": "move: what must be the same in every drawing: which hand holds what, clothes, marks."
+          },
+          "limbs": {
+            "type": "string",
+            "description": "move: how many arms and legs it has and how to tell the farther ones."
+          },
+          "base": {
+            "type": "string",
+            "description": "move, view, change, breathe: the clip whose first drawing to start from. Default stand."
+          },
+          "head": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 4,
+            "maxItems": 4,
+            "description": "move: box [left, top, right, bottom] around the head on the standing sprite, only when sizes come out wrong."
+          },
+          "wrong": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "mend: {\"drawing number\": \"what is wrong and how it has to be\"}, numbers as in look_at."
+          },
+          "effect": {
+            "type": "string",
+            "description": "effect: an id from effects, such as fire/fire-ring."
+          },
+          "fps": {
+            "type": "integer",
+            "minimum": 6,
+            "maximum": 30,
+            "description": "effect: drawings a second, default 15."
+          }
+        }
+      }
+    },
+    {
+      "name": "draw",
+      "description": "Correct or add pixels by hand: run a JavaScript drawing script in LibreSprite, then see it. For new art use the paint tool; it is far better. This one is for exact fixes on what is there (start_from 'current') and for simple shapes, bars, frames and icons. Returns `look_at`, an enlarged picture of every frame to open and judge, plus facts such as colours and how much each frame changes. The result appears in the owner's Libre Art app as an editable layered .ase, a PNG or GIF and a sprite sheet. Each call replaces the artwork; pass start_from 'current' to draw on top of what is there.\n\nThe script: `on(layer, frame)` gives a canvas; layers by name, frames from 0. Globals: W, H, FRAMES, LAYERS, PALETTE. Colours are '#rgb', '#rrggbb', '#rrggbbaa' or a PALETTE index; null erases. x right, y down, whole pixels.\nCanvas methods (chainable): px(x,y,c) get(x,y) rect(x,y,w,h,c) box(x,y,w,h,c) dot(x,y,size,c) line(x0,y0,x1,y1,c,size) curve([[x,y],...],c,size or [start,end]) ellipse(cx,cy,rx,ry,c) poly([[x,y],...],c) grid(x,y,rows,{char:colour},flip) with one character per pixel and '.' empty, fill(x,y,c) flood, each((x,y,c)=>c) painted pixels, every((x,y,c)=>c) all pixels, recolor(from,to) outline(c) dither(x,y,w,h,a,b,level 0..1 or (u,v)=>level) copy() clear() shift(dx,dy) paste(other,dx,dy,{flipX,flipY,angle,ox,oy}).\nHelpers: blank() an off-screen canvas, mix(a,b,t), lerp, ease(t), wave(frame,amount,phase 0..1) a sine that loops over FRAMES, random(seed)() repeatable 0..1, console.log. Compute shapes per frame with loops and functions; draw unmoving parts once and paste them into each frame.",
+      "input_schema": {
+        "type": "object",
+        "required": [
+          "script"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "art_id": {
+            "type": "string",
+            "description": "The artwork to draw or change. Leave out to start a new one."
+          },
+          "title": {
+            "type": "string",
+            "description": "Short name shown to the owner.",
+            "maxLength": 80
+          },
+          "start_from": {
+            "type": "string",
+            "description": "'blank' (default) needs width and height. 'current' keeps the existing drawing, its size, frames and layers.",
+            "enum": [
+              "blank",
+              "current"
+            ]
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 8,
+            "maximum": 256,
+            "description": "Canvas width in pixels."
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 8,
+            "maximum": 256,
+            "description": "Canvas height in pixels."
+          },
+          "frames": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 48,
+            "description": "Number of frames; 1 is a still picture."
+          },
+          "frame_ms": {
+            "description": "Milliseconds per frame, 20 to 5000: one number for all, or a list with one per frame, which also sets the number of frames.",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                },
+                "maxItems": 48
+              }
+            ]
+          },
+          "layers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 12,
+            "description": "Layer names, bottom first."
+          },
+          "palette": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 256,
+            "description": "Colours saved with the file and usable by index."
+          },
+          "tags": {
+            "type": "array",
+            "maxItems": 16,
+            "description": "Named frame ranges, e.g. idle or walk.",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "from",
+                "to"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "from": {
+                  "type": "integer"
+                },
+                "to": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "script": {
+            "type": "string",
+            "description": "The JavaScript drawing script.",
+            "maxLength": 200000
+          }
+        }
+      }
+    }
+  ],
+  "python": {
+    "lock": "requirements.lock"
+  },
+  "license": "MIT"
+}
