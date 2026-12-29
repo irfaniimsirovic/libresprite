@@ -18,14 +18,19 @@ def handle(request):
   route, body = f"{request['method']} {request['path'].strip('/')}", request["body"]
   if route == "GET art":
     return 200, studio.gallery()
+  # Who is calling, as the platform states it: an artist's tool call carries the
+  # artist's own chat, which binds a draw/paint to that artist's one artwork.
+  actor = request.get("actor") if isinstance(request.get("actor"), dict) else {}
+  call = body.get("call") if isinstance(body, dict) else None
+  caller_chat = actor.get("via_agent_chat") or (call.get("chat_id") if isinstance(call, dict) else None)
   try:
     if route == "POST art" and isinstance(body, dict):
       return 200, studio.create(body)
     if route == "POST tools/draw":
-      return 200, studio.draw(body["arguments"])
+      return 200, studio.draw(body["arguments"], caller_chat)
     if route == "POST tools/paint":
       import paint  # with its picture libraries, only when needed
-      return 200, paint.paint(body["arguments"])
+      return 200, paint.paint(body["arguments"], caller_chat)
     match = re.fullmatch(r"POST art/([a-f0-9]{10})/remove", route)
     if match:
       return 200, studio.remove(match[1])

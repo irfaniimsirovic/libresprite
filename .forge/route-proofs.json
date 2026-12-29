@@ -8,11 +8,11 @@
       "versionText": "codex-cli 0.180.0",
       "recipe": "codex-exec-imagegen/1",
       "level": "VERIFIED",
-      "verifiedAt": "2026-12-28T17:47:10.026Z",
-      "runId": "3e30901780e34d06be86e9e744c2f61b",
+      "verifiedAt": "2026-12-29T09:31:39.008Z",
+      "runId": "b09fb8e9d6524262bb2b83f9fc05b212",
       "method": "cli_media.py run: native tool output adopted from the CLI's own run folder with scoped checks",
-      "jobDir": "../../agent-scratch/454e7e1a-53f2-4f87-8676-8fefe168d2e9/la-test/storage/art/a379538a7f/work/1798479926-character/sized-painting",
-      "artifactSha256": "6d49cc88b18e1a5520cc3709d501e3764b497beeaeec911e7c037e7ff5ef3aff"
+      "jobDir": "../../libresprite/jail/tmp/store-3siW/art/0ef2313121/work/1798536591-character/sized-painting",
+      "artifactSha256": "29fcbc81f0038c7cbd1ccf332465c6e1fce0f5c6bd6fdad9fe4139e736e167a0"
     }
   ]
 }

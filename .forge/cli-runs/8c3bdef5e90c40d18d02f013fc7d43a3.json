@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 2,
+  "provider": "openai",
+  "kind": "image",
+  "route": "codex-cli",
+  "requestedModel": "codex-image_gen",
+  "options": {
+    "tool": "image_gen"
+  },
+  "promptSha256": "1bbd9f32b171766c3dafc464dedf1e7b8ddf21a9974ca9481696a58413278f72",
+  "fingerprint": "d653ba59e9971d54c7752aa5e96a8c3e039a1113af510a008e87231dfcdc2264",
+  "estimate": {
+    "usd": 0.0,
+    "currency": "USD",
+    "pricesVersion": "2026-12-27",
+    "items": [],
+    "basis": "subscription quota call: no per-call USD price; counted by call caps"
+  },
+  "consent": {
+    "provider": "openai",
+    "model": "codex-image_gen",
+    "calls": 1,
+    "estimateUsd": 0.0,
+    "route": "codex-cli",
+    "quota": true,
+    "account": "the user's own Codex sign-in (ChatGPT)",
+    "note": "uses the subscription quota of that sign-in, never API credit"
+  },
+  "artSource": "host_image",
+  "execution": "execute",
+  "status": "done",
+  "outputDir": "../../../../libresprite/jail/tmp/store-3siW/art/0ef2313121/work/1798536591-character/painting",
+  "receipt": {
+    "startedAt": "2026-12-29T09:29:51.959Z",
+    "submittedAt": "2026-12-29T09:29:51.971Z",
+    "completedAt": "2026-12-29T09:30:46.651Z",
+    "wallMs": 54693,
+    "providerMs": 54657,
+    "attempt": 1,
+    "purpose": "route_media image",
+    "toolVersion": "cli_media/1.1.2",
+    "outcomeCode": "ok"
+  },
+  "ledger": {
+    "projectDir": "../..",
+    "reservationId": "b55d18eea858481bab416f351cb13c59",
+    "status": "done"
+  },
+  "cliRun": {
+    "tool": "codex",
+    "runId": "8c3bdef5e90c40d18d02f013fc7d43a3",
+    "cwd": "<tmp>/forge-cli-8c3bdef5e90c-a309be57",
+    "startedAt": "2026-12-29T09:29:51.959Z",
+    "version": "0.180.0",
+    "versionText": "codex-cli 0.180.0",
+    "recipe": "codex-exec-imagegen/1",
+    "home": "CODEX_HOME",
+    "verifiedBefore": true,
+    "threadId": "01a2c122-8278-7893-9a4a-b75ba5e492ff"
+  },
+  "adoption": {
+    "method": "native-run-folder",
+    "source": "CODEX_HOME/generated_images/01a2c122-8278-7893-9a4a-b75ba5e492ff/exec-bf38ba3a-5570-45e5-b166-0835ff8d9d6a.png",
+    "sourceSha256": "2d516dc5e524addb90366b70265674475880fc4f5cd846cc6aa7407d7c8c0a93",
+    "sourceMtime": "2026-12-29T09:30:41Z",
+    "freshAfter": "2026-12-29T09:29:51.976Z",
+    "checks": [
+      "inside the CLI's own folder for this run",
+      "no symlink or junction",
+      "regular file of a sane size",
+      "newer than the run",
+      "magic bytes",
+      "decodes",
+      "exactly one output",
+      "exclusive copy with matching sha256"
+    ],
+    "finalAnswerNamesFile": true
+  },
+  "artifact": {
+    "path": "../../../../libresprite/jail/tmp/store-3siW/art/0ef2313121/work/1798536591-character/painting/generated.png",
+    "sha256": "2d516dc5e524addb90366b70265674475880fc4f5cd846cc6aa7407d7c8c0a93",
+    "bytes": 1332642,
+    "format": "PNG",
+    "size": [
+      1254,
+      1254
+    ]
+  }
+}

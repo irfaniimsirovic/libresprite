@@ -20,11 +20,6 @@ from studio import Problem
 HOME = Path("/data/libresprite")
 KIT = HOME / "forge/skills"
 EFFECTS = HOME / "pixelfx"
-# The painting uses the owner's own Codex sign-in, but through a restricted home
-# that holds only a link to the sign-in token — never the shared
-# /data/cli-auth/codex tree (every chat's sessions, memories and images). Set up
-# in server/setup.py.
-CODEX_HOME = HOME / "codex-home"
 SLOTS = 6  # paintings at once, over all artists
 PAINT_SECONDS = 260
 MAGENTA = (255, 0, 255)
@@ -49,12 +44,18 @@ SHAPES = {"wide": ((1536, 1024), "wide image (3:2)"), "tall": ((1024, 1536), "ta
 def _helper_env(codex=False):
   """A clean, minimal environment for a kit helper: none of the app's service
   environment (its token, storage path, API base) and no sign-in directory. Only
-  the painting helper gets a sign-in, through the restricted CODEX_HOME."""
+  the painting helper reaches the owner's ChatGPT, and only through the Codex
+  home Möbius itself hands this service (CODEX_HOME) — the app keeps no copy or
+  link of the sign-in and never touches the shared sign-in tree."""
   env = {name: os.environ[name] for name in
          ("PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "TMP", "TEMP") if name in os.environ}
   env["NO_COLOR"] = "1"
   if codex:
-    env["CODEX_HOME"] = str(CODEX_HOME)
+    home = os.environ.get("CODEX_HOME")
+    if not home:
+      raise Problem("This Möbius has not connected a ChatGPT for painting. Ask the owner to sign in "
+                    "to Codex in Settings, then try again.")
+    env["CODEX_HOME"] = home
   return env
 
 
@@ -985,7 +986,10 @@ STAGES = {"character": "Painting the character", "view": "Turning the character"
           "ground": "Painting the texture", "repeat": "Joining the edges", "items": "Painting the items", "mend": "Fixing drawings", "breathe": "Adding breathing", "effect": "Making the effect"}
 
 
-def paint(args):
+def paint(args, caller_chat=None):
+  # The artwork comes from the caller (an artist is pinned to its own piece),
+  # never from an id the tool call supplies.
+  args = {**args, "art_id": studio._target(args, caller_chat)}
   make = args.get("make")
   if make == "effects":
     return effects(args)
@@ -1011,6 +1015,11 @@ def paint(args):
     meta.pop("note", None)
     if make not in FRESH and not (folder / "art.ase").exists():
       raise Problem("Nothing has been painted in this artwork yet.")
+    if studio.would_replace(folder, make in FRESH) and not args.get("replace"):
+      raise Problem("This artwork already has a finished piece. Painting a new one over it would "
+                    "throw the old one away; do that only when the owner has asked to start over, "
+                    "and then pass replace: true. To adjust what is there, use make: change (or "
+                    "view, move, mend, breathe) instead.")
     if make in ("view", "move", "mend", "breathe") and meta.get("kind") != "character":
       raise Problem("Only a painted character can move. Paint one with make: character.")
     if args.get("title"):

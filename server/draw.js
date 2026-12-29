@@ -123,6 +123,20 @@ function on(layer, frame) {
 }
 const blank = () => new Canvas(new Uint8Array(W * H * 4))
 
+// Lock the room down before the agent's script runs: it may only paint pixels.
+// LibreSprite's script engine can otherwise open and save files through editor
+// commands, dialogs and on-disk script storage; take those away so a drawing
+// script cannot reach the file system. The drawing the script needs (on(),
+// Canvas) is already captured in closures above and does not touch these.
+;(function () {
+  const remove = (obj, keys) => keys.forEach(k => {
+    try { delete obj[k] } catch (e) {}
+    try { if (obj[k] !== undefined) obj[k] = undefined } catch (e) {}
+  })
+  if (typeof app !== 'undefined' && app) remove(app, ['command', 'open', 'exit', 'save', 'saveAs', 'load', 'documents', 'activeDocument'])
+  if (typeof globalThis !== 'undefined') remove(globalThis, ['Command', 'Dialog', 'storage', 'Storage', 'Timer', 'FileSystem'])
+})()
+
 ;(function () {
 'use strict'
 //__SCRIPT__

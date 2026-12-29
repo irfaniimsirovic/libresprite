@@ -1,0 +1,9 @@
+Create exactly ONE square image: ONE finished pixel-art game sprite.
+
+Who or what: a small round cleaning robot, one eye, blue metal
+
+Seen from the side (profile to three-quarter), clearly facing RIGHT. It stands with its weight on the ground, at the ready, unless said otherwise.
+
+The work of a master pixel artist for a modern, richly detailed 2D game: every pixel of the art is a flat square, all squares the same size on one regular grid that starts at the corner of the picture, one flat colour per square, hard edges, no blur, no gradients, no smooth lines. Every material has three or four tones built from clean clusters of pixels, shadows shift cooler, lights warmer, no lonely pixels. No text, no letters, no logo, no watermark, no border. The sprite is about 100 pixels tall and is shown enlarged ten times: squares of 10 by 10 px. Natural proportions, neither squat nor chibi, unless said otherwise. A dark outline one pixel wide, tinted by what it borders. The face reads: brow, an eye with a dark pixel and a light pixel, nose, mouth, jaw shadow. Hands and what they hold are readable.
+
+The figure fills about 80 percent of the height, centred, nothing touches the edge. The background is flat pure green (#00FF00) everywhere; no pure green on the figure, no shadow, no floor, no glow.

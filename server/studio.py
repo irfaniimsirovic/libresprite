@@ -6,7 +6,7 @@ the gallery shows), clip-<name>.gif, strip.png (every frame in a row),
 sheet.png + sheet.json (one row a clip, for game engines), pack.zip and
 preview.png (what the agent looks at).
 """
-import contextlib, fcntl, io, json, os, re, secrets, shutil, subprocess, sys, tempfile, time, urllib.error, urllib.request, zipfile
+import contextlib, fcntl, io, json, os, re, secrets, shutil, subprocess, tempfile, time, urllib.error, urllib.request, zipfile
 from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw
@@ -15,6 +15,11 @@ import ase
 
 HERE = Path(__file__).resolve().parent
 JAIL = Path("/data/libresprite/jail")
+APP = JAIL / "app"
+LOADER = APP / "shared" / "lib" / "ld-linux-x86-64.so.2"
+LIBPATH = f"{APP}/shared/lib:{APP}/shared/lib/gbm:{APP}/shared/lib/pulseaudio"
+BINARY = APP / "shared" / "bin" / "libresprite"
+WORK = JAIL / "tmp"
 ART = Path(os.environ["APP_STORAGE_DIR"]) / "art"
 RUN_SECONDS = 40
 SIZES = range(8, 257)
@@ -39,14 +44,23 @@ class Problem(Exception):
 
 
 def libresprite(job, *args):
-  # `timeout` runs as root inside sudo, because this user may not signal it.
-  # `job` is this run's own folder (inside the jail); jail.py runs the program
-  # there, with that folder as its home and runtime dir.
+  """Run LibreSprite headless as this unprivileged app user — no sudo, no root,
+  no chroot. `job` is this run's own folder, used as its working directory, home
+  and runtime dir. Batch mode (`-b`) opens no display. `timeout` guards against a
+  script that never returns; it runs as the same user, so no privilege is needed
+  to signal the program. LibreSprite finds its read-only program data through the
+  `shared/lib/data` link beside the binary (server/setup.py)."""
   began = time.monotonic()
+  env = {
+    "HOME": str(job / "home"), "XDG_CONFIG_HOME": str(job / "home" / ".config"),
+    "XDG_RUNTIME_DIR": str(job / "run"), "LANG": "C.UTF-8", "NO_COLOR": "1",
+    "PATH": f"{APP}/bin:/usr/bin:/bin",
+  }
   done = subprocess.run(
-    ["sudo", "-n", "timeout", "-k", "2", str(RUN_SECONDS), sys.executable, str(HERE / "jail.py"),
-     str(job), "-b", *map(str, args)],
+    ["timeout", "-k", "2", str(RUN_SECONDS),
+     str(LOADER), "--library-path", LIBPATH, str(BINARY), "-b", *map(str, args)],
     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
+    cwd=str(job), env=env,
   )
   if done.returncode and time.monotonic() - began >= RUN_SECONDS:
     raise Problem(f"The script ran longer than {RUN_SECONDS} seconds. Look for an endless loop.")
@@ -55,25 +69,19 @@ def libresprite(job, *args):
 
 @contextlib.contextmanager
 def workspace():
-  """One private folder per job that both this service and the locked-in
-  LibreSprite can use, with this job's own LibreSprite home and runtime dir.
-  Mode 2770 and setgid, group-shared with the drawing program (which runs with
-  this app's group): never world-writable, and no root chown is needed. Nothing
-  here is shared with another job."""
-  path = Path(tempfile.mkdtemp(dir=JAIL / "tmp", prefix="art-"))
+  """One private folder per run, owned by this app user, with this run's own
+  LibreSprite home and runtime dir. Nothing here is shared with another run.
+  LibreSprite finds its read-only program data (gui.xml, themes) through the
+  `shared/lib/data` link set up beside the binary (server/setup.py), not from
+  this folder."""
+  WORK.mkdir(parents=True, exist_ok=True)
+  path = Path(tempfile.mkdtemp(dir=WORK, prefix="art-"))
   config = path / "home" / ".config" / "libresprite"
   config.mkdir(parents=True)
-  (path / "run").mkdir()
-  # LibreSprite loads its own read-only program data (gui.xml, themes) from a
-  # "data" folder beside its working directory; link each job to the shared,
-  # read-only copy. The paths are inside the jail, resolved when the job runs.
-  (path / "data").symlink_to("/app/bin/data")
+  (path / "run").mkdir(mode=0o700)
   (config / "libresprite.ini").write_text(INI)
-  for folder in (path, path / "home", path / "home" / ".config", config, path / "run"):
-    folder.chmod(0o2770)
-  (config / "libresprite.ini").chmod(0o660)
   try:
-    yield path, Path("/tmp") / path.name
+    yield path
   finally:
     shutil.rmtree(path, ignore_errors=True)
 
@@ -88,6 +96,38 @@ def locked(art_id, wait=True):
     except BlockingIOError as error:
       raise Problem("An artist is working on this one. Try again when it is finished.") from error
     yield ART / art_id
+
+
+def bound_artwork(caller_chat):
+  """The one artwork this caller's artist chat was started for, if any.
+
+  Each artwork records the chat of the artist that paints it (server/studio.py
+  create). An artist therefore works only on its own piece: the server reads
+  the artwork from the caller, never from an id the tool call supplies, so a
+  confused or steered artist cannot reach into another artwork."""
+  if not isinstance(caller_chat, str) or not caller_chat:
+    return None
+  for folder in ART.iterdir() if ART.is_dir() else ():
+    with contextlib.suppress(OSError):
+      if (folder / "meta.json").exists() and (folder / "chat").read_text().strip() == caller_chat:
+        return folder.name
+  return None
+
+
+def _target(args, caller_chat):
+  """The artwork a draw/paint tool call acts on. An artist is pinned to its own
+  piece; the owner's own agent (no bound artwork) may name one with art_id."""
+  bound = bound_artwork(caller_chat)
+  if bound is None:
+    return args.get("art_id")
+  if args.get("art_id") and args["art_id"] != bound:
+    raise Problem("This artist works only on its own artwork; leave out art_id.")
+  return bound
+
+
+def would_replace(folder, fresh):
+  """Whether starting `fresh` work would throw away a finished piece."""
+  return fresh and (folder / "art.ase").exists()
 
 
 def load(folder):
@@ -278,9 +318,9 @@ def _export(source, folder, meta, shape, focus=None):
 
   `focus` names the clip that was just made: the preview and the gallery show it."""
   times, count = shape["durations"], len(shape["durations"])
-  with workspace() as (here, inside):
+  with workspace() as here:
     shutil.copyfile(source, here / "art.ase")
-    log = libresprite(inside, inside / "art.ase", "--sheet", inside / "strip.png", "--sheet-type", "horizontal")
+    log = libresprite(here, here / "art.ase", "--sheet", here / "strip.png", "--sheet-type", "horizontal")
     if not (here / "strip.png").exists():
       raise Problem("LibreSprite could not export the drawing. " + " ".join(l for l in log.splitlines() if not NOISE.match(l))[:400])
     strip = Image.open(here / "strip.png").convert("RGBA")
@@ -338,13 +378,17 @@ def _export(source, folder, meta, shape, focus=None):
   return facts
 
 
-def draw(args):
-  """The agent tool: run one drawing script in LibreSprite and show the result."""
+def draw(args, caller_chat=None):
+  """The agent tool: run one drawing script in LibreSprite and show the result.
+
+  The artwork comes from the caller (an artist is pinned to its own piece), not
+  from the tool call, so a steered artist cannot reach into another artwork."""
   script = args.get("script")
   if not isinstance(script, str) or not script.strip() or len(script) > 200_000:
     raise Problem("script must be JavaScript that draws with on(layer, frame).")
-  if args.get("art_id"):
-    return _draw(args["art_id"], script, args)
+  art_id = _target(args, caller_chat)
+  if art_id:
+    return _draw(art_id, script, args)
   art_id = new_artwork(str(args.get("title") or "Untitled"), "", "picture")["id"]
   try:
     return _draw(art_id, script, args)
@@ -361,20 +405,25 @@ def _draw(art_id, script, args):
         raise Problem("Nothing has been drawn yet; leave out start_from.")
       sheet, shape = ase.full_canvas((folder / "art.ase").read_bytes())
     else:
+      if would_replace(folder, True) and not args.get("replace"):
+        raise Problem("This artwork already has a finished piece. Starting over from a blank "
+                      "canvas would throw it away; do that only when the owner has asked to start "
+                      "over, and then pass replace: true. Otherwise keep its drawing with "
+                      "start_from: \"current\".")
       sheet, shape = _blank_sheet(args)
     colors = args.get("palette") or []
     code = (HERE / "draw.js").read_text()
     before, after = code.split("//__SCRIPT__")
     for mark, value in (("__FRAMES__", len(shape["durations"])), ("__LAYERS__", shape["layers"]), ("__PALETTE__", colors)):
       before = before.replace(mark, json.dumps(value))
-    with workspace() as (here, inside):
+    with workspace() as here:
       (here / "in.ase").write_bytes(sheet)
       (here / "draw.js").write_text(before + "\n" + script + "\n" + after)
-      log = libresprite(inside, inside / "in.ase", "--script", inside / "draw.js", "--save-as", inside / "out.ase")
+      log = libresprite(here, here / "in.ase", "--script", here / "draw.js", "--save-as", here / "out.ase")
       said = "\n".join(line for line in log.splitlines() if not NOISE.match(line))
       if "@@drawn" not in log:
         first = before.count("\n") + 1
-        said = re.sub(r"draw\.js:(\d+)", lambda m: f"your script, line {int(m[1]) - first}", said).replace(str(inside) + "/", "")
+        said = re.sub(r"draw\.js:(\d+)", lambda m: f"your script, line {int(m[1]) - first}", said).replace(str(here) + "/", "")
         raise Problem(f"The script stopped before it finished; the artwork is unchanged.\n{said[:2000]}")
       if not (here / "out.ase").exists():
         raise Problem("LibreSprite did not save the drawing.")
