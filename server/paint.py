@@ -1043,11 +1043,7 @@ def paint(args, caller_chat=None):
     meta.pop("note", None)
     if make not in FRESH and not (folder / "art.ase").exists():
       raise Problem("Nothing has been painted in this artwork yet.")
-    if studio.would_replace(folder, make in FRESH) and not args.get("replace"):
-      raise Problem("This artwork already has a finished piece. Painting a new one over it would "
-                    "throw the old one away; do that only when the owner has asked to start over, "
-                    "and then pass replace: true. To adjust what is there, use make: change (or "
-                    "view, move, mend, breathe) instead.")
+    studio.allow_fresh_over_finished(folder, make in FRESH, caller_chat, args.get("title") or make)
     if make in ("view", "move", "mend", "breathe") and meta.get("kind") != "character":
       raise Problem("Only a painted character can move. Paint one with make: character.")
     if args.get("title"):

@@ -34,6 +34,9 @@ def handle(request):
     match = re.fullmatch(r"POST art/([a-f0-9]{10})/remove", route)
     if match:
       return 200, studio.remove(match[1])
+    match = re.fullmatch(r"POST art/([a-f0-9]{10})/replace", route)
+    if match:
+      return 200, studio.confirm_replace(match[1], bool(isinstance(body, dict) and body.get("ok")))
   except (studio.Problem, studio.ase.Unsupported) as problem:
     return 400, {"message": str(problem), "detail": str(problem)}
   return 404, {"message": "Not found."}

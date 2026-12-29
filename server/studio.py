@@ -6,7 +6,7 @@ the gallery shows), clip-<name>.gif, strip.png (every frame in a row),
 sheet.png + sheet.json (one row a clip, for game engines), pack.zip and
 preview.png (what the agent looks at).
 """
-import base64, contextlib, fcntl, io, json, os, re, secrets, shutil, subprocess, tempfile, time, urllib.error, urllib.request, zipfile
+import base64, contextlib, fcntl, io, json, os, re, secrets, shutil, subprocess, sys, tempfile, time, urllib.error, urllib.request, zipfile
 from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw
@@ -72,9 +72,12 @@ _NODE = None
 
 def node_permission():
   """Node and the flag that turns on its permission model, found once. The agent's
-  drawing script runs under this model so the operating system — not a lock inside
-  the script engine — keeps it to the one job folder: it cannot read or write any
-  other file, start a program, or load native code or a worker."""
+  drawing script runs under this model, so Node — enforced in its own binding
+  layer, not by a lock in the script — keeps it to the one job folder: it cannot
+  read or write any other file, start a program, or load native code or a worker.
+  A seccomp filter from server/sandbox.py wraps the same process to take the
+  network away at the kernel level (no socket of any kind), so the script runs in
+  a real OS-isolated worker with no network and no reach outside its folder."""
   global _NODE
   if _NODE is None:
     node = shutil.which("node")
@@ -92,9 +95,11 @@ def node_permission():
 
 
 def node_draw(job, script, shape, init_cels, colors):
-  """Run one drawing script in a Node process the OS confines to `job`, feeding it
-  this job's own pixels and reading the changed pixels back. LibreSprite is never
-  given the script. Returns the changed cels and what the script printed."""
+  """Run one drawing script in an OS-isolated Node worker, feeding it this job's
+  own pixels and reading the changed pixels back. server/sandbox.py installs a
+  seccomp network block and then execs Node under its permission model, so the
+  script is confined to `job` with no network. LibreSprite is never given the
+  script. Returns the changed cels and what the script printed."""
   node, flag = node_permission()
   payload = {
     "width": shape["width"], "height": shape["height"], "frames": len(shape["durations"]),
@@ -107,7 +112,7 @@ def node_draw(job, script, shape, init_cels, colors):
   (job / "draw.js").write_text(before + "\n" + script + "\n" + after)
   began = time.monotonic()
   done = subprocess.run(
-    ["timeout", "-k", "2", str(RUN_SECONDS), node, flag,
+    ["timeout", "-k", "2", str(RUN_SECONDS), sys.executable, str(HERE / "sandbox.py"), node, flag,
      f"--allow-fs-read={job}", f"--allow-fs-write={job}",
      str(job / "draw.js"), str(job / "in.json"), str(job / "out.json")],
     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
@@ -189,6 +194,47 @@ def _target(args, caller_chat):
 def would_replace(folder, fresh):
   """Whether starting `fresh` work would throw away a finished piece."""
   return fresh and (folder / "art.ase").exists()
+
+
+def allow_fresh_over_finished(folder, fresh, caller_chat, what):
+  """Guard a fresh make or blank draw that would throw away a finished piece.
+
+  Returns quietly when the work may go ahead. Otherwise it records a request on
+  the artwork and raises, so the agent stops. Permission to replace finished art
+  is a one-shot flag only the OWNER can set, in the app (service route
+  art/<id>/replace, from the confirmation on the artwork's page); an agent cannot
+  set it from its tool call, so no artist can throw away finished art on its own."""
+  if not would_replace(folder, fresh):
+    return
+  meta = load(folder)
+  if meta.pop("replace_ok", None):  # the owner confirmed in the app; use it once
+    meta.pop("pending_replace", None)
+    store(folder, meta)
+    return
+  meta["pending_replace"] = {"ts": time.time(), "chat": caller_chat or "", "what": str(what or "")[:200]}
+  store(folder, meta)
+  raise Problem(
+    "This artwork already has a finished piece, and starting over would throw it "
+    "away. Only the owner can allow that, and they do it in the app: they have "
+    "been asked to confirm on this artwork's page. Stop here. If they allow it "
+    "you will get a message to go on; otherwise keep the finished art and adjust "
+    "it with change, view, move, mend or breathe (or draw with start_from "
+    "\"current\") instead.")
+
+
+def confirm_replace(art_id, ok):
+  """The owner's answer, from the app, to a pending request to start a piece over.
+  `ok` true arms the one-shot replace flag the next fresh make will consume; false
+  clears the request and any standing permission."""
+  with locked(art_id) as folder:
+    meta = load(folder)
+    meta.pop("pending_replace", None)
+    if ok:
+      meta["replace_ok"] = True
+    else:
+      meta.pop("replace_ok", None)
+    store(folder, meta)
+  return {"ok": bool(ok)}
 
 
 def load(folder):
@@ -449,16 +495,16 @@ def draw(args, caller_chat=None):
     raise Problem("script must be JavaScript that draws with on(layer, frame).")
   art_id = _target(args, caller_chat)
   if art_id:
-    return _draw(art_id, script, args)
+    return _draw(art_id, script, args, caller_chat)
   art_id = new_artwork(str(args.get("title") or "Untitled"), "", "picture")["id"]
   try:
-    return _draw(art_id, script, args)
+    return _draw(art_id, script, args, caller_chat)
   except (Problem, ase.Unsupported):
     shutil.rmtree(ART / art_id, ignore_errors=True)
     raise
 
 
-def _draw(art_id, script, args):
+def _draw(art_id, script, args, caller_chat=None):
   with locked(art_id) as folder:
     meta = load(folder)
     if args.get("start_from") == "current":
@@ -469,11 +515,7 @@ def _draw(art_id, script, args):
                "layers": [layer[0] for layer in drawing["layers"]], "tags": drawing["tags"]}
       layers, palette, start = drawing["layers"], drawing["palette"], drawing["cels"]
     else:
-      if would_replace(folder, True) and not args.get("replace"):
-        raise Problem("This artwork already has a finished piece. Starting over from a blank "
-                      "canvas would throw it away; do that only when the owner has asked to start "
-                      "over, and then pass replace: true. Otherwise keep its drawing with "
-                      "start_from: \"current\".")
+      allow_fresh_over_finished(folder, True, caller_chat, args.get("title") or "redraw from a blank canvas")
       shape, palette = _blank_sheet(args)
       layers, start = [(n, 3, 0, 255) for n in shape["layers"]], {}
     colors = args.get("palette") or []

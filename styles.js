@@ -66,6 +66,13 @@ export const CSS = `
   .la-clips button { flex: none; }
   .la-clips button:first-child { margin-left: auto; } .la-clips button:last-child { margin-right: auto; }
   .la-clips button::first-letter { text-transform: uppercase; }
+  .la-replace { margin-top: 12px; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--danger, #d44);
+    background: color-mix(in srgb, var(--danger, #d44) 10%, transparent); display: grid; gap: 10px; }
+  .la-replace p { margin: 0; font-size: 14px; line-height: 1.45; }
+  .la-replace-act { display: flex; gap: 10px; }
+  .la-replace-act button { min-height: 40px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); font-weight: 600; }
+  .la-replace-act .la-danger { border: 0; color: var(--accent-fg, #fff); background: var(--danger, #d44); }
+
   .la-work { display: grid; gap: 4px; padding: 10px 0; text-align: center; }
   .la-work[data-alone="true"] { margin-top: 22vh; }
   .la-work b { font-size: 18px; } .la-work span { color: var(--muted); }

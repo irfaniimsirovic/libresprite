@@ -102,6 +102,23 @@ export function Artwork({ item, art, onBack }) {
           {moving.map(c => <button key={c.name} aria-pressed={c === clip} onClick={() => setPicked(c.name)}>{c.name.replaceAll('_', ' ')}</button>)}
         </div>
       )}
+      {item.pending_replace && !running && (
+        <div className="la-replace" role="alert">
+          <p>An artist wants to start this piece over, replacing the finished art. This cannot be undone.</p>
+          <div className="la-replace-act">
+            <button type="button" className="la-danger" disabled={busy} onClick={() => act(async () => {
+              await art.service(`art/${item.id}/replace`, { ok: true })
+              if (item.chat_id) await art.ask(item, 'I confirmed starting this piece over, replacing the finished art — go ahead now.')
+              await refresh()
+            })}>Start over</button>
+            <button type="button" disabled={busy} onClick={() => act(async () => {
+              await art.service(`art/${item.id}/replace`, { ok: false })
+              if (item.chat_id) await art.ask(item, "Keep the current art — don't start over. Adjust what's there instead.")
+              await refresh()
+            })}>Keep it</button>
+          </div>
+        </div>
+      )}
       {running && <div className="la-work" data-alone={!item.version} aria-live="polite"><b>{doing(item)}</b><span><Line /></span></div>}
       {stuck && <Conversation id={item.chat_id} onTurn={refresh} />}
       {!running && !stuck && (
@@ -112,7 +129,7 @@ export function Artwork({ item, art, onBack }) {
               placeholder={item.kind === 'character' ? 'Change something or add a move' : 'Change something'} />
             <button aria-label="Send" disabled={!wish.trim() || busy}><ArrowUp /></button>
           </form>
-          <p className="la-send">Your request and a picture of this artwork are sent to your connected ChatGPT to paint the change.</p>
+          <p className="la-send">To paint a change — including turning or animating a character, or working a scene into layers — your request and a picture of this artwork are sent to your connected ChatGPT. Added effects come from a built-in library and send nothing.</p>
           <button className="la-go" disabled={busy} onClick={() => download('pack.zip', `${base}.zip`)}><Download /> Download for your game</button>
           <button className="la-link" disabled={busy} onClick={() => (clip
             ? download(clip.file, `${base}-${clip.name}.gif`) : download(`big.${item.format}`, `${base}.${item.format}`))}>
