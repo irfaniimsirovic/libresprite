@@ -14,13 +14,15 @@ URL = f"https://github.com/LibreSprite/LibreSprite/releases/download/v{VERSION}/
 SHA256 = "fd90bddda8135fe00f4a9a9c8c9ebd48f9b07e8782ab269be5c9efb1a851af30"
 MARK = JAIL / "app" / ".version"
 # The free art kits (MIT), installed from their fixed upstream commits; Git checks
-# that the content is exactly that. Every Forge helper the app actually runs — the
-# image route that calls the owner's ChatGPT and the pixel tools that turn a
-# painting into true pixels — is also vendored in this app's own source under
-# kit/forge so it can be reviewed, and that reviewed copy is what runs
-# (install_vendored overlays it onto the fetched kit at the same pinned commit).
-# pixelfx is a large data library of ready effects (Node, no Python); it stays
-# fetched at its pinned commit, too big for the 250-file public-app limit.
+# that the content is exactly that. Every helper the app actually runs is also
+# vendored in this app's own source under kit/ so it can be reviewed, and that
+# reviewed copy is what runs (install_vendored overlays it onto the fetched kit at
+# the same pinned commit): for Forge, the image route that calls the owner's
+# ChatGPT and the pixel tools that turn a painting into true pixels; for pixelfx,
+# the renderer the app runs (tools/render.mjs and tools/list.mjs) and everything
+# it imports (tools/lib and src/core). Only pixelfx's effect library itself — its
+# hundreds of ready effect files, read as data at render time — stays fetched at
+# its pinned commit, being too large for the 250-file public-app limit.
 KIT_DIR = Path(__file__).resolve().parent.parent / "kit"
 KITS = {
   "forge": ("https://github.com/0x0funky/agent-sprite-forge", "6b4e565a14712af701d94acd13cdbbeb1633d14a", ("/skills/", "/LICENSE")),
@@ -34,10 +36,12 @@ ROUTE = ("forge", "skills/generate2dmedia")
 def ready():
   route = HOME / ROUTE[0] / ROUTE[1] / "scripts" / "route_media.py"
   pixels = HOME / "forge" / "skills" / "generate2dsprite" / "scripts" / "pixel_look.py"
+  renderer = HOME / "pixelfx" / "tools" / "render.mjs"
   return (MARK.exists() and MARK.read_text().strip() == VERSION
           and all((HOME / name / ".commit").exists() and (HOME / name / ".commit").read_text().strip() == kit[1]
                   for name, kit in KITS.items())
-          and route.exists() and pixels.exists() and DATA_LINK.is_symlink() and (JAIL / "tmp").is_dir())
+          and route.exists() and pixels.exists() and renderer.exists()
+          and DATA_LINK.is_symlink() and (JAIL / "tmp").is_dir())
 
 
 def install_program():
@@ -77,26 +81,30 @@ def install_kit(name, url, commit, parts):
 
 
 def install_vendored():
-  """Overlay every vendored, reviewable Forge source onto the fetched kit, so the
-  helpers the app actually runs are exactly the sources shipped in this app for
-  review. The fetch provides the rest of the kit (data the running tools read);
-  the vendored copies, pinned to the same commit, win where they exist."""
-  root = KIT_DIR / "forge"
-  marker = root / ".commit"
-  if not marker.exists() or marker.read_text().strip() != KITS["forge"][1]:
-    sys.exit("the vendored Forge sources are missing or not at their pinned commit")
-  for path in root.rglob("*"):
-    if path.is_file() and path.name != ".commit":
-      dst = HOME / "forge" / path.relative_to(root)
-      dst.parent.mkdir(parents=True, exist_ok=True)
-      shutil.copyfile(path, dst)
+  """Overlay every vendored, reviewable source onto the fetched kit, so the helpers
+  the app actually runs are exactly the sources shipped in this app for review. The
+  fetch provides the rest of the kit (data the running tools read); the vendored
+  copies, pinned to the same commit, win where they exist."""
+  for name in ("forge", "pixelfx"):
+    root = KIT_DIR / name
+    marker = root / ".commit"
+    if not marker.exists() or marker.read_text().strip() != KITS[name][1]:
+      sys.exit(f"the vendored {name} sources are missing or not at their pinned commit")
+    for path in root.rglob("*"):
+      if path.is_file() and path.name != ".commit":
+        dst = HOME / name / path.relative_to(root)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(path, dst)
 
 
 def apply():
   # Just a scratch parent for each run's own private folder (server/studio.py).
   (JAIL / "tmp").mkdir(parents=True, exist_ok=True)
   (HOME / "run").mkdir(mode=0o700, exist_ok=True)
-  (HOME / ".gitignore").write_text("/jail/app/\n/jail/tmp/\n/run/\n/forge/\n/pixelfx/\n/tmp*/\n")
+  # Kept empty on purpose: the painting route's config lookup points here and finds
+  # no separate Forge provider settings (server/paint.py NO_FORGE_CONFIG).
+  (HOME / "forge-config").mkdir(exist_ok=True)
+  (HOME / ".gitignore").write_text("/jail/app/\n/jail/tmp/\n/run/\n/forge/\n/pixelfx/\n/forge-config/\n/tmp*/\n")
   if not MARK.exists() or MARK.read_text().strip() != VERSION:
     install_program()
   for name, (url, commit, parts) in KITS.items():

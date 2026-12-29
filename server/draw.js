@@ -1,6 +1,48 @@
-// The drawing kit an agent's script runs with, inside LibreSprite.
-const sprite = app.activeSprite
-const W = sprite.width, H = sprite.height, FRAMES = __FRAMES__, LAYERS = __LAYERS__, PALETTE = __PALETTE__
+// The drawing kit an agent's script runs with. It runs in a plain Node process
+// that the operating system confines to this one job's folder (server/studio.py
+// starts it with Node's permission model: --allow-fs-read/--allow-fs-write point
+// only at the job folder, so no other file on the machine can be read or
+// written, no program can be started, and no native add-on or worker can be
+// loaded). The script is handed only this job's own pixels — nothing of the
+// owner's, no other artwork, no sign-in — and writes only pixels back, so it is
+// a drawing operation and nothing else. LibreSprite never runs this script.
+'use strict'
+const fs = require('node:fs')
+
+// Take the network away before the agent's script runs. The process is already
+// confined to this one job's folder and holds only this job's pixels, so it has
+// nothing of the owner's to send anywhere — but a drawing script has no reason to
+// reach the network at all. Neuter every way out: the outbound calls on the
+// built-in modules (mutating the cached module reaches a later `import()` of it
+// too), and the global fetch and friends. The Socket class itself is left alone
+// because the runtime's own stdout is built on it.
+;(function () {
+  const stop = () => { throw new Error('the network is not available to a drawing script') }
+  const neuter = (name, calls) => {
+    let mod
+    try { mod = require('node:' + name) } catch (e) { return mod }
+    for (const call of calls) { try { if (mod[call]) mod[call] = stop } catch (e) {} }
+    return mod
+  }
+  const net = neuter('net', ['connect', 'createConnection'])
+  try { if (net && net.Socket && net.Socket.prototype) net.Socket.prototype.connect = stop } catch (e) {}
+  neuter('http', ['request', 'get'])
+  neuter('https', ['request', 'get'])
+  neuter('http2', ['connect'])
+  neuter('tls', ['connect'])
+  neuter('dgram', ['createSocket'])
+  neuter('dns', ['lookup', 'resolve', 'resolve4', 'resolve6', 'lookupService'])
+  neuter('dns/promises', ['lookup', 'resolve', 'resolve4', 'resolve6', 'lookupService'])
+  for (const name of ['fetch', 'WebSocket', 'XMLHttpRequest', 'EventSource']) {
+    try { Object.defineProperty(globalThis, name, { value: undefined, configurable: true }) } catch (e) {}
+  }
+})()
+
+const INPUT = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'))
+const OUTPUT = process.argv[3]
+const W = INPUT.width, H = INPUT.height, FRAMES = INPUT.frames, LAYERS = INPUT.layers, PALETTE = INPUT.palette
+const seed = {}
+for (const key of Object.keys(INPUT.cels || {})) seed[key] = Buffer.from(INPUT.cels[key], 'base64')
 const canvases = {}
 const TAU = Math.PI * 2
 const parsed = {}
@@ -119,27 +161,22 @@ function on(layer, frame) {
   if (!(l >= 0 && l < LAYERS.length)) throw new Error('no layer ' + layer + '; layers are ' + LAYERS.join(', '))
   if (!(f >= 0 && f < FRAMES)) throw new Error('no frame ' + f + '; frames are 0 to ' + (FRAMES - 1))
   const key = l + ':' + f
-  return canvases[key] = canvases[key] || new Canvas(new Uint8Array(sprite.layer(l).cel(f).image.getImageData()))
+  if (!canvases[key]) {
+    const data = new Uint8Array(W * H * 4)
+    const base = seed[key]
+    if (base && base.length === data.length) data.set(base)
+    canvases[key] = new Canvas(data)
+  }
+  return canvases[key]
 }
 const blank = () => new Canvas(new Uint8Array(W * H * 4))
-
-// Lock the room down before the agent's script runs: it may only paint pixels.
-// LibreSprite's script engine can otherwise open and save files through editor
-// commands, dialogs and on-disk script storage; take those away so a drawing
-// script cannot reach the file system. The drawing the script needs (on(),
-// Canvas) is already captured in closures above and does not touch these.
-;(function () {
-  const remove = (obj, keys) => keys.forEach(k => {
-    try { delete obj[k] } catch (e) {}
-    try { if (obj[k] !== undefined) obj[k] = undefined } catch (e) {}
-  })
-  if (typeof app !== 'undefined' && app) remove(app, ['command', 'open', 'exit', 'save', 'saveAs', 'load', 'documents', 'activeDocument'])
-  if (typeof globalThis !== 'undefined') remove(globalThis, ['Command', 'Dialog', 'storage', 'Storage', 'Timer', 'FileSystem'])
-})()
 
 ;(function () {
 'use strict'
 //__SCRIPT__
 })()
-for (const key in canvases) { const [l, f] = key.split(':').map(Number); sprite.layer(l).cel(f).image.putImageData(canvases[key].data) }
+
+const out = {}
+for (const key of Object.keys(canvases)) out[key] = Buffer.from(canvases[key].data).toString('base64')
+fs.writeFileSync(OUTPUT, JSON.stringify(out))
 console.log('@@drawn')

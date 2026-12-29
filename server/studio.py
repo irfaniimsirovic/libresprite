@@ -6,7 +6,7 @@ the gallery shows), clip-<name>.gif, strip.png (every frame in a row),
 sheet.png + sheet.json (one row a clip, for game engines), pack.zip and
 preview.png (what the agent looks at).
 """
-import contextlib, fcntl, io, json, os, re, secrets, shutil, subprocess, tempfile, time, urllib.error, urllib.request, zipfile
+import base64, contextlib, fcntl, io, json, os, re, secrets, shutil, subprocess, tempfile, time, urllib.error, urllib.request, zipfile
 from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw
@@ -65,6 +65,67 @@ def libresprite(job, *args):
   if done.returncode and time.monotonic() - began >= RUN_SECONDS:
     raise Problem(f"The script ran longer than {RUN_SECONDS} seconds. Look for an endless loop.")
   return done.stdout
+
+
+_NODE = None
+
+
+def node_permission():
+  """Node and the flag that turns on its permission model, found once. The agent's
+  drawing script runs under this model so the operating system — not a lock inside
+  the script engine — keeps it to the one job folder: it cannot read or write any
+  other file, start a program, or load native code or a worker."""
+  global _NODE
+  if _NODE is None:
+    node = shutil.which("node")
+    if not node:
+      raise Problem("The drawing tool needs Node, which is not installed. Tell the owner.")
+    for flag in ("--permission", "--experimental-permission"):
+      probe = subprocess.run([node, flag, "-e", "0"], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+      if probe.returncode == 0:
+        _NODE = (node, flag)
+        break
+    else:
+      raise Problem("This Node is too old to sandbox a drawing script (needs the permission model). Tell the owner.")
+  return _NODE
+
+
+def node_draw(job, script, shape, init_cels, colors):
+  """Run one drawing script in a Node process the OS confines to `job`, feeding it
+  this job's own pixels and reading the changed pixels back. LibreSprite is never
+  given the script. Returns the changed cels and what the script printed."""
+  node, flag = node_permission()
+  payload = {
+    "width": shape["width"], "height": shape["height"], "frames": len(shape["durations"]),
+    "layers": shape["layers"], "palette": colors,
+    "cels": {f"{layer}:{frame}": base64.b64encode(bytes(data)).decode()
+             for (layer, frame), data in init_cels.items()},
+  }
+  (job / "in.json").write_text(json.dumps(payload))
+  before, after = (HERE / "draw.js").read_text().split("//__SCRIPT__")
+  (job / "draw.js").write_text(before + "\n" + script + "\n" + after)
+  began = time.monotonic()
+  done = subprocess.run(
+    ["timeout", "-k", "2", str(RUN_SECONDS), node, flag,
+     f"--allow-fs-read={job}", f"--allow-fs-write={job}",
+     str(job / "draw.js"), str(job / "in.json"), str(job / "out.json")],
+    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
+    cwd=str(job), env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(job), "NO_COLOR": "1"},
+  )
+  log = done.stdout
+  printed = "\n".join(line for line in log.splitlines() if line.strip() and line.strip() != "@@drawn")
+  if "@@drawn" not in log or not (job / "out.json").exists():
+    if done.returncode and time.monotonic() - began >= RUN_SECONDS:
+      raise Problem(f"The script ran longer than {RUN_SECONDS} seconds. Look for an endless loop.")
+    first = before.count("\n") + 1
+    printed = re.sub(r"draw\.js:(\d+)", lambda m: f"your script, line {int(m[1]) - first}", printed).replace(str(job) + "/", "")
+    raise Problem(f"The script stopped before it finished; the artwork is unchanged.\n{printed[:2000]}")
+  cels = {}
+  for key, encoded in json.loads((job / "out.json").read_text()).items():
+    layer, frame = (int(part) for part in key.split(":"))
+    cels[layer, frame] = bytearray(base64.b64decode(encoded))
+  return cels, printed
 
 
 @contextlib.contextmanager
@@ -185,7 +246,7 @@ def _blank_sheet(args):
           for t in args.get("tags") or [] if isinstance(t, dict) and t.get("name")]
   palette = [_color(c) for c in (args.get("palette") or [])][:256]
   shape = {"width": width, "height": height, "durations": times, "layers": layers, "tags": tags}
-  return ase.write(width, height, [(n, 3, 0, 255) for n in layers], times, tags, palette), shape
+  return shape, palette
 
 
 def _measure(frames):
@@ -403,30 +464,24 @@ def _draw(art_id, script, args):
     if args.get("start_from") == "current":
       if not (folder / "art.ase").exists():
         raise Problem("Nothing has been drawn yet; leave out start_from.")
-      sheet, shape = ase.full_canvas((folder / "art.ase").read_bytes())
+      drawing = ase.read((folder / "art.ase").read_bytes())
+      shape = {"width": drawing["width"], "height": drawing["height"], "durations": drawing["durations"],
+               "layers": [layer[0] for layer in drawing["layers"]], "tags": drawing["tags"]}
+      layers, palette, start = drawing["layers"], drawing["palette"], drawing["cels"]
     else:
       if would_replace(folder, True) and not args.get("replace"):
         raise Problem("This artwork already has a finished piece. Starting over from a blank "
                       "canvas would throw it away; do that only when the owner has asked to start "
                       "over, and then pass replace: true. Otherwise keep its drawing with "
                       "start_from: \"current\".")
-      sheet, shape = _blank_sheet(args)
+      shape, palette = _blank_sheet(args)
+      layers, start = [(n, 3, 0, 255) for n in shape["layers"]], {}
     colors = args.get("palette") or []
-    code = (HERE / "draw.js").read_text()
-    before, after = code.split("//__SCRIPT__")
-    for mark, value in (("__FRAMES__", len(shape["durations"])), ("__LAYERS__", shape["layers"]), ("__PALETTE__", colors)):
-      before = before.replace(mark, json.dumps(value))
     with workspace() as here:
-      (here / "in.ase").write_bytes(sheet)
-      (here / "draw.js").write_text(before + "\n" + script + "\n" + after)
-      log = libresprite(here, here / "in.ase", "--script", here / "draw.js", "--save-as", here / "out.ase")
-      said = "\n".join(line for line in log.splitlines() if not NOISE.match(line))
-      if "@@drawn" not in log:
-        first = before.count("\n") + 1
-        said = re.sub(r"draw\.js:(\d+)", lambda m: f"your script, line {int(m[1]) - first}", said).replace(str(here) + "/", "")
-        raise Problem(f"The script stopped before it finished; the artwork is unchanged.\n{said[:2000]}")
-      if not (here / "out.ase").exists():
-        raise Problem("LibreSprite did not save the drawing.")
+      changed, said = node_draw(here, script, shape, start, colors)
+      cels = {**start, **changed}
+      (here / "out.ase").write_bytes(
+        ase.write(shape["width"], shape["height"], layers, shape["durations"], shape["tags"], palette, cels=cels))
       if args.get("title"):
         meta["title"] = str(args["title"])[:80]
       facts = _export(here / "out.ase", folder, meta, shape)
@@ -485,7 +540,7 @@ def _brief(body, number, tries):
   if body.get("like"):
     if not re.fullmatch(r"[a-f0-9]{10}", str(body["like"])) or not (ART / body["like"] / "strip.png").exists():
       raise Problem("The artwork whose style to match is gone.")
-    lines.append(f"Same style as: {body['like']} (\"{load(ART / body['like'])['title']}\"). Pass it as `like`.")
+    lines.append(f"Same style as: {body['like']} (\"{load(ART / body['like'])['title']}\"). Its look is matched for you — you do not pass it.")
   if tries > 1:
     lines.append(f"{tries} artists are each making their own version of this. {TAKES[number]}")
   return lines
@@ -501,6 +556,8 @@ def create(body):
   made = []
   for brief in briefs:
     meta = new_artwork(title, prompt, body["kind"])
+    if body.get("like"):  # the owner's "Same style as" choice, saved so only it is ever sent as a reference
+      store(ART / meta["id"], {**meta, "like": str(body["like"])})
     try:
       answer = _platform("/api/app-chats/start", {
         "title": f"Art: {title}"[:120], "scope": f"art:{meta['id']}", "scope_label": title[:60], "recent_context": False,

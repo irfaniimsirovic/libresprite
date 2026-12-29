@@ -20,6 +20,10 @@ from studio import Problem
 HOME = Path("/data/libresprite")
 KIT = HOME / "forge/skills"
 EFFECTS = HOME / "pixelfx"
+# An app-owned folder kept empty on purpose: the kit looks here for its separate
+# provider settings file (agent-sprite-forge/config.json under XDG_CONFIG_HOME),
+# finds nothing, and so the painting route uses only the owner's Codex sign-in.
+NO_FORGE_CONFIG = HOME / "forge-config"
 SLOTS = 6  # paintings at once, over all artists
 PAINT_SECONDS = 260
 MAGENTA = (255, 0, 255)
@@ -50,6 +54,12 @@ def _helper_env(codex=False):
   env = {name: os.environ[name] for name in
          ("PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "TMP", "TEMP") if name in os.environ}
   env["NO_COLOR"] = "1"
+  # The Codex route is the only one this app ever uses. Send no provider API keys
+  # (the copied names above carry none) and point the kit's provider-settings
+  # lookup at an empty app-owned folder, so the Codex-only route reads no separate
+  # Forge provider settings — not a config file, not another provider's key.
+  NO_FORGE_CONFIG.mkdir(parents=True, exist_ok=True)
+  env["XDG_CONFIG_HOME"] = str(NO_FORGE_CONFIG)
   if codex:
     home = os.environ.get("CODEX_HOME")
     if not home:
@@ -308,14 +318,31 @@ def _words(args, name="words", most=4000):
   return value[:most]
 
 
-def _style(args, work):
-  """Another artwork of the same game as a picture to follow."""
-  if not args.get("like"):
+def remember_like(art_id, like):
+  """Save, on the artwork, the one other artwork the owner chose as its style
+  reference. This is set only when the artwork is created (the owner's "Same
+  style as" choice on the New art screen, or the owner's own agent starting a
+  fresh piece); an artist painting the piece can never set or change it."""
+  if not like:
+    return
+  if not re.fullmatch(r"[a-f0-9]{10}", str(like)) or not (studio.ART / str(like) / "strip.png").exists():
+    raise Problem("The artwork in `like` has nothing painted yet.")
+  folder = studio.ART / art_id
+  studio.store(folder, {**studio.load(folder), "like": str(like)})
+
+
+def _style(meta, work):
+  """The style reference to send with the painting: only the other artwork the
+  owner chose when this piece was created (saved as meta["like"]). An id an
+  artist supplies is never used, so no artwork the owner did not pick is sent to
+  ChatGPT."""
+  like = meta.get("like")
+  if not like:
     return "", []
   # No lock: files are replaced whole, and its own artist may be at work for minutes.
-  other = studio.ART / str(args["like"])
-  if not re.fullmatch(r"[a-f0-9]{10}", str(args["like"])) or not (other / "strip.png").exists():
-    raise Problem("The artwork in `like` has nothing painted yet.")
+  other = studio.ART / str(like)
+  if not re.fullmatch(r"[a-f0-9]{10}", str(like)) or not (other / "strip.png").exists():
+    return "", []  # the owner's chosen reference is gone; paint without it rather than fail
   body, _ = figure(frames_of(other)[0])
   height, width = body.shape[:2]
   body = body[:min(height, 256), :min(width, 384)]
@@ -333,7 +360,7 @@ def character(folder, meta, args, work):
   height = args.get("height")
   if height is not None:
     studio._number(height, "height", range(24, 141))
-  style, look = _style(args, work)
+  style, look = _style(meta, work)
   key = "green" if re.search(r"\b(blue|navy|azure|indigo|cobalt)\b", words, re.I) else "blue"
   if key == "green" and re.search(r"\b(green|olive|lime|emerald|moss)\b", words, re.I):
     key = "magenta"
@@ -492,7 +519,7 @@ def scene(folder, meta, args, work):
   layers = args.get("layers") or []
   if not isinstance(layers, list) or len(layers) > 5 or not all(isinstance(l, dict) and l.get("name") and l.get("words") for l in layers):
     raise Problem("layers is a list of up to 5 {name, words}, the farthest first.")
-  style, look = _style(args, work)
+  style, look = _style(meta, work)
   columns, rows = size[0] // 4, size[1] // 4
   whole = painting(
     f"Create exactly ONE {called}: a finished pixel-art scene for a 2D game, filling the picture edge to edge.\n\nWhat it shows: {words}\n\n"
@@ -591,7 +618,7 @@ def ground(folder, meta, args, work):
   count = args.get("size", 128)
   if count not in (64, 96, 128):
     raise Problem("size is 64, 96 or 128.")
-  style, look = _style(args, work)
+  style, look = _style(meta, work)
   zoom = 1024 // count if count != 96 else 10
   made = painting(
     f"Create exactly ONE square image: a ground or wall texture of a pixel-art game, filling the whole picture edge to edge.\n\nWhat it shows: "
@@ -632,7 +659,7 @@ def items(folder, meta, args, work):
   side = next(n for n in (2, 3, 4, 5) if n * n >= len(things))
   count = args.get("size", 32)
   studio._number(count, "size", range(16, 97))
-  style, look = _style(args, work)
+  style, look = _style(meta, work)
   zoom = max(6, int(1024 / side * 0.8 / count))
   rows = "\n".join(f"Row {r + 1}: " + "; ".join(things[r * side:(r + 1) * side]) for r in range(side) if things[r * side:(r + 1) * side])
   empty = f" The last {side * side - len(things)} fields stay empty." if side * side > len(things) else ""
@@ -1006,6 +1033,7 @@ def paint(args, caller_chat=None):
       raise Problem("Give the art_id of the artwork to work on.")
     art_id = studio.new_artwork(str(args.get("title") or "Untitled"), "", make)["id"]
     try:
+      remember_like(art_id, args.get("like"))  # the owner's own agent may set the style reference here
       return paint({**args, "art_id": art_id})
     except (Problem, ase.Unsupported):
       shutil.rmtree(studio.ART / art_id, ignore_errors=True)

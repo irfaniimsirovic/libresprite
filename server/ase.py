@@ -108,10 +108,3 @@ def read(data):
     raise Unsupported("This drawing could not be read.") from error
   return {"width": width, "height": height, "layers": layers, "durations": durations, "tags": tags,
           "palette": palette[:256], "cels": cels}
-
-
-def full_canvas(data):
-  """The same drawing with every cel at full canvas size, plus its shape."""
-  drawing = read(data)
-  shape = {key: drawing[key] for key in ("width", "height", "durations", "tags")}
-  return write(**drawing), {**shape, "layers": [layer[0] for layer in drawing["layers"]]}
