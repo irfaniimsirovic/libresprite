@@ -20,6 +20,11 @@ from studio import Problem
 HOME = Path("/data/libresprite")
 KIT = HOME / "forge/skills"
 EFFECTS = HOME / "pixelfx"
+# The painting uses the owner's own Codex sign-in, but through a restricted home
+# that holds only a link to the sign-in token — never the shared
+# /data/cli-auth/codex tree (every chat's sessions, memories and images). Set up
+# in server/setup.py.
+CODEX_HOME = HOME / "codex-home"
 SLOTS = 6  # paintings at once, over all artists
 PAINT_SECONDS = 260
 MAGENTA = (255, 0, 255)
@@ -41,13 +46,25 @@ SHAPES = {"wide": ((1536, 1024), "wide image (3:2)"), "tall": ((1024, 1536), "ta
 
 # --- running the kit ----------------------------------------------------------
 
-def kit(tool, *args, seconds=180):
+def _helper_env(codex=False):
+  """A clean, minimal environment for a kit helper: none of the app's service
+  environment (its token, storage path, API base) and no sign-in directory. Only
+  the painting helper gets a sign-in, through the restricted CODEX_HOME."""
+  env = {name: os.environ[name] for name in
+         ("PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "TMP", "TEMP") if name in os.environ}
+  env["NO_COLOR"] = "1"
+  if codex:
+    env["CODEX_HOME"] = str(CODEX_HOME)
+  return env
+
+
+def kit(tool, *args, seconds=180, codex=False):
   if not KIT.is_dir() or not EFFECTS.is_dir():
     raise Problem("The art tools are still being installed. Try again in a few minutes.")
   done = subprocess.run(
     [sys.executable, str(studio.HERE / "forge.py"), tool, *map(str, args)],
     stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=seconds,
-    env={"CODEX_HOME": "/data/cli-auth/codex", **os.environ},
+    env=_helper_env(codex),
   )
   lines = [line for line in done.stdout.splitlines() if line.startswith("{")]
   if done.returncode in (0, 4) and lines:
@@ -84,7 +101,7 @@ def painting(words, out, *references, size=(1024, 1024)):
     try:
       with slot():
         answer = kit("generate2dmedia/route_media", "image", "--route", "local:codex-cli", "--prompt-file", order, *extra,
-                     "--size", f"{size[0]}x{size[1]}", "--out-dir", out, "--timeout", PAINT_SECONDS, seconds=PAINT_SECONDS + 40)
+                     "--size", f"{size[0]}x{size[1]}", "--out-dir", out, "--timeout", PAINT_SECONDS, seconds=PAINT_SECONDS + 40, codex=True)
       return Path(answer["artifact"])
     except (Problem, subprocess.TimeoutExpired) as error:
       if last:

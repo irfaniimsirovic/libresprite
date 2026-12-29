@@ -112,6 +112,7 @@ export function Artwork({ item, art, onBack }) {
               placeholder={item.kind === 'character' ? 'Change something or add a move' : 'Change something'} />
             <button aria-label="Send" disabled={!wish.trim() || busy}><ArrowUp /></button>
           </form>
+          <p className="la-send">Your request and a picture of this artwork are sent to your connected ChatGPT to paint the change.</p>
           <button className="la-go" disabled={busy} onClick={() => download('pack.zip', `${base}.zip`)}><Download /> Download for your game</button>
           <button className="la-link" disabled={busy} onClick={() => (clip
             ? download(clip.file, `${base}-${clip.name}.gif`) : download(`big.${item.format}`, `${base}.${item.format}`))}>

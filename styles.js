@@ -13,6 +13,8 @@ export const CSS = `
   .la-go svg, .la-icon svg, .la-ask svg, .la-more svg { width: 20px; height: 20px; flex: none; }
   .la-icon { min-width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 12px; background: transparent; }
   .la-error { color: var(--danger, #d44); font-size: 14px; text-align: center; }
+  .la-send { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+  .la-ask + .la-send { margin-top: -6px; text-align: center; }
 
   .la-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(152px, 1fr)); grid-auto-flow: dense; gap: 18px 12px; }
   .la-tile { min-width: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; text-align: left; border: 0; background: transparent; }

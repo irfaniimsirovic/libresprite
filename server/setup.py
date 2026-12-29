@@ -5,33 +5,36 @@ from pathlib import Path
 
 HOME = Path("/data/libresprite")
 JAIL = HOME / "jail"
+# A restricted Codex home for painting: only the sign-in token is reachable here
+# (a link to it), never the shared /data/cli-auth/codex tree with every chat's
+# sessions, memories and generated images. The image generator writes its own
+# output under this folder, so the app never touches the shared directory.
+CODEX_HOME = HOME / "codex-home"
+SHARED_CODEX_AUTH = Path("/data/cli-auth/codex/auth.json")
 VERSION = "1.3"
 URL = f"https://github.com/LibreSprite/LibreSprite/releases/download/v{VERSION}/libresprite-v{VERSION}-linux-x86_64.AppImage"
 SHA256 = "fd90bddda8135fe00f4a9a9c8c9ebd48f9b07e8782ab269be5c9efb1a851af30"
 MARK = JAIL / "app" / ".version"
-# Free kits (MIT), at fixed commits; Git checks that the content is exactly that.
+# The free art kits (MIT), installed from their fixed upstream commits; Git checks
+# that the content is exactly that. The image route — route_media and cli_media,
+# which build and restrict the call to the owner's ChatGPT — is instead vendored
+# in this app's own source under kit/ (see ROUTE) so it can be reviewed, and that
+# reviewed copy is what runs (install_route overlays it onto the fetched kit).
+KIT_DIR = Path(__file__).resolve().parent.parent / "kit"
 KITS = {
   "forge": ("https://github.com/0x0funky/agent-sprite-forge", "6b4e565a14712af701d94acd13cdbbeb1633d14a", ("/skills/", "/LICENSE")),
   "pixelfx": ("https://github.com/patch-gg/pixelfx", "5294518ce7c72e48b6100a744596e0acf57f2826",
               ("/src/", "/tools/", "/package.json", "/LICENSE", "/NOTICE.md")),
 }
-INI = """[general]
-screen_scale = 1
-gpu_acceleration = false
-left_tool_bar = true
-
-[experimental]
-ui_scale = 1
-
-[FileSelect]
-CurrentDirectory = /drawings
-"""
+ROUTE = ("forge", "skills/generate2dmedia")  # vendored image route, overlaid onto the fetched kit
 
 
 def ready():
+  route = HOME / ROUTE[0] / ROUTE[1] / "scripts" / "route_media.py"
   return (MARK.exists() and MARK.read_text().strip() == VERSION
-          and all((HOME / name / ".commit").exists() and (HOME / name / ".commit").read_text() == kit[1] for name, kit in KITS.items())
-          and (JAIL / "drawings").is_dir())
+          and all((HOME / name / ".commit").exists() and (HOME / name / ".commit").read_text().strip() == kit[1]
+                  for name, kit in KITS.items())
+          and route.exists() and (JAIL / "drawings").is_dir())
 
 
 def sudo(*args):
@@ -74,28 +77,46 @@ def install_kit(name, url, commit, parts):
     shutil.copytree(tmp, HOME / name)
 
 
+def install_route():
+  """Overlay the vendored, reviewable image route onto the fetched kit, so the
+  code that calls the owner's ChatGPT is exactly the source shipped for review."""
+  name, rel = ROUTE
+  commit = KITS[name][1]
+  marker = KIT_DIR / name / ".commit"
+  if not marker.exists() or marker.read_text().strip() != commit:
+    sys.exit("the vendored image route is missing or not at its pinned commit")
+  dst = HOME / name / rel
+  shutil.rmtree(dst, ignore_errors=True)
+  shutil.copytree(KIT_DIR / name / rel, dst)
+
+
 def apply():
   for name in ("home", "tmp", "drawings", "share/libresprite"):
     (JAIL / name).mkdir(parents=True, exist_ok=True)
   (HOME / "run").mkdir(mode=0o700, exist_ok=True)
-  (HOME / ".gitignore").write_text("/jail/app/\n/jail/home/\n/jail/tmp/\n/run/\n/forge/\n/pixelfx/\n/tmp*/\n")
+  # The restricted painting home: readable only by the app's own user, with just
+  # a link to the sign-in token — no copy of it, and none of the shared tree.
+  CODEX_HOME.mkdir(mode=0o700, exist_ok=True)
+  CODEX_HOME.chmod(0o700)
+  auth = CODEX_HOME / "auth.json"
+  if not auth.is_symlink():
+    auth.unlink(missing_ok=True)
+    auth.symlink_to(SHARED_CODEX_AUTH)
+  (HOME / ".gitignore").write_text("/jail/app/\n/jail/home/\n/jail/tmp/\n/run/\n/forge/\n/pixelfx/\n/codex-home/\n/tmp*/\n")
   if not MARK.exists() or MARK.read_text().strip() != VERSION:
     install_program()
   for name, (url, commit, parts) in KITS.items():
-    if not (HOME / name / ".commit").exists() or (HOME / name / ".commit").read_text() != commit:
+    if not (HOME / name / ".commit").exists() or (HOME / name / ".commit").read_text().strip() != commit:
       install_kit(name, url, commit, parts)
+  install_route()  # always: the reviewed image route is what runs
   link = JAIL / "share/libresprite/data"
   if not link.is_symlink():
     link.symlink_to("/app/bin/data")
-  sudo("chown", "6100:1000", JAIL / "home", JAIL / "drawings", JAIL / "tmp")
+  # Each job runs as an unprivileged user in this app's group and brings its own
+  # home and runtime dir (server/studio.py), so these parents only need to be
+  # setgid and group-shared: the job folders made inside tmp inherit the group,
+  # results are readable here, and no file is ever chowned to root.
   sudo("chmod", "2770", JAIL / "home", JAIL / "drawings", JAIL / "tmp")
-  if subprocess.run(["sudo", "-n", "test", "-e", str(JAIL / "home/.config/libresprite/libresprite.ini")]).returncode:
-    with tempfile.NamedTemporaryFile("w", suffix=".ini") as ini:
-      ini.write(INI); ini.flush()
-      sudo("install", "-d", "-o", "6100", "-g", "1000", "-m", "2770",
-           JAIL / "home/.config", JAIL / "home/.config/libresprite")
-      sudo("install", "-o", "6100", "-g", "1000", "-m", "660", ini.name,
-           JAIL / "home/.config/libresprite/libresprite.ini")
 
 
 if __name__ == "__main__":

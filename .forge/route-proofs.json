@@ -1,0 +1,18 @@
+{
+  "schema": "generate2dmedia.route_proofs.v1",
+  "proofs": [
+    {
+      "route": "codex-cli",
+      "tool": "image_gen",
+      "version": "0.180.0",
+      "versionText": "codex-cli 0.180.0",
+      "recipe": "codex-exec-imagegen/1",
+      "level": "VERIFIED",
+      "verifiedAt": "2026-12-28T17:47:10.026Z",
+      "runId": "3e30901780e34d06be86e9e744c2f61b",
+      "method": "cli_media.py run: native tool output adopted from the CLI's own run folder with scoped checks",
+      "jobDir": "../../agent-scratch/454e7e1a-53f2-4f87-8676-8fefe168d2e9/la-test/storage/art/a379538a7f/work/1798479926-character/sized-painting",
+      "artifactSha256": "6d49cc88b18e1a5520cc3709d501e3764b497beeaeec911e7c037e7ff5ef3aff"
+    }
+  ]
+}

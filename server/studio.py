@@ -21,6 +21,14 @@ SIZES = range(8, 257)
 MAX_FRAMES = 48
 MAX_LAYERS = 12
 NOISE = re.compile(r"^(Loading file|Using loader|Reading file|Invalid default|EasyTab|Tablet support|@@drawn|\s*$)")
+INI = """[general]
+screen_scale = 1
+gpu_acceleration = false
+left_tool_bar = true
+
+[experimental]
+ui_scale = 1
+"""
 TAKES = ("Take the most natural reading of the idea and make it excellent.",
          "Make this one bolder: a stronger pose, angle or composition than the obvious one.",
          "Make this one surprising: an unusual palette, light or mood that still fits the idea.")
@@ -30,11 +38,14 @@ class Problem(Exception):
   pass
 
 
-def libresprite(*args):
+def libresprite(job, *args):
   # `timeout` runs as root inside sudo, because this user may not signal it.
+  # `job` is this run's own folder (inside the jail); jail.py runs the program
+  # there, with that folder as its home and runtime dir.
   began = time.monotonic()
   done = subprocess.run(
-    ["sudo", "-n", "timeout", "-k", "2", str(RUN_SECONDS), sys.executable, str(HERE / "jail.py"), "-b", *map(str, args)],
+    ["sudo", "-n", "timeout", "-k", "2", str(RUN_SECONDS), sys.executable, str(HERE / "jail.py"),
+     str(job), "-b", *map(str, args)],
     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
   )
   if done.returncode and time.monotonic() - began >= RUN_SECONDS:
@@ -44,9 +55,23 @@ def libresprite(*args):
 
 @contextlib.contextmanager
 def workspace():
-  """A folder both this service and the locked-in LibreSprite can use."""
+  """One private folder per job that both this service and the locked-in
+  LibreSprite can use, with this job's own LibreSprite home and runtime dir.
+  Mode 2770 and setgid, group-shared with the drawing program (which runs with
+  this app's group): never world-writable, and no root chown is needed. Nothing
+  here is shared with another job."""
   path = Path(tempfile.mkdtemp(dir=JAIL / "tmp", prefix="art-"))
-  path.chmod(0o2777)  # setgid, so what LibreSprite writes stays readable here
+  config = path / "home" / ".config" / "libresprite"
+  config.mkdir(parents=True)
+  (path / "run").mkdir()
+  # LibreSprite loads its own read-only program data (gui.xml, themes) from a
+  # "data" folder beside its working directory; link each job to the shared,
+  # read-only copy. The paths are inside the jail, resolved when the job runs.
+  (path / "data").symlink_to("/app/bin/data")
+  (config / "libresprite.ini").write_text(INI)
+  for folder in (path, path / "home", path / "home" / ".config", config, path / "run"):
+    folder.chmod(0o2770)
+  (config / "libresprite.ini").chmod(0o660)
   try:
     yield path, Path("/tmp") / path.name
   finally:
@@ -255,7 +280,7 @@ def _export(source, folder, meta, shape, focus=None):
   times, count = shape["durations"], len(shape["durations"])
   with workspace() as (here, inside):
     shutil.copyfile(source, here / "art.ase")
-    log = libresprite(inside / "art.ase", "--sheet", inside / "strip.png", "--sheet-type", "horizontal")
+    log = libresprite(inside, inside / "art.ase", "--sheet", inside / "strip.png", "--sheet-type", "horizontal")
     if not (here / "strip.png").exists():
       raise Problem("LibreSprite could not export the drawing. " + " ".join(l for l in log.splitlines() if not NOISE.match(l))[:400])
     strip = Image.open(here / "strip.png").convert("RGBA")
@@ -345,7 +370,7 @@ def _draw(art_id, script, args):
     with workspace() as (here, inside):
       (here / "in.ase").write_bytes(sheet)
       (here / "draw.js").write_text(before + "\n" + script + "\n" + after)
-      log = libresprite(inside / "in.ase", "--script", inside / "draw.js", "--save-as", inside / "out.ase")
+      log = libresprite(inside, inside / "in.ase", "--script", inside / "draw.js", "--save-as", inside / "out.ase")
       said = "\n".join(line for line in log.splitlines() if not NOISE.match(line))
       if "@@drawn" not in log:
         first = before.count("\n") + 1

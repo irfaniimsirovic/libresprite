@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 2,
+  "provider": "openai",
+  "kind": "image",
+  "route": "codex-cli",
+  "requestedModel": "codex-image_gen",
+  "options": {
+    "tool": "image_gen"
+  },
+  "promptSha256": "228c57408a417cd89ff19ec94536f1d22ecc719e1f626ab3a3be6a7c728680fd",
+  "fingerprint": "a05bb249f8ac3ef2a92f9fe7154d465e795dcb8ab0a4f8624ebbbc0f00fe1175",
+  "estimate": {
+    "usd": 0.0,
+    "currency": "USD",
+    "pricesVersion": "2026-12-27",
+    "items": [],
+    "basis": "subscription quota call: no per-call USD price; counted by call caps"
+  },
+  "consent": {
+    "provider": "openai",
+    "model": "codex-image_gen",
+    "calls": 1,
+    "estimateUsd": 0.0,
+    "route": "codex-cli",
+    "quota": true,
+    "account": "the user's own Codex sign-in (ChatGPT)",
+    "note": "uses the subscription quota of that sign-in, never API credit"
+  },
+  "artSource": "host_image",
+  "execution": "execute",
+  "status": "done",
+  "outputDir": "../../../../agent-scratch/454e7e1a-53f2-4f87-8676-8fefe168d2e9/la-test/storage/art/a379538a7f/work/1798479926-character/painting",
+  "receipt": {
+    "startedAt": "2026-12-28T17:45:26.630Z",
+    "submittedAt": "2026-12-28T17:45:26.640Z",
+    "completedAt": "2026-12-28T17:46:18.982Z",
+    "wallMs": 52352,
+    "providerMs": 52303,
+    "attempt": 1,
+    "purpose": "route_media image",
+    "toolVersion": "cli_media/1.1.2",
+    "outcomeCode": "ok"
+  },
+  "ledger": {
+    "projectDir": "../..",
+    "reservationId": "1611be62617e4341869cc204cda8404b",
+    "status": "done"
+  },
+  "cliRun": {
+    "tool": "codex",
+    "runId": "1b0daeaec0474342a623aa3c32eb5901",
+    "cwd": "<tmp>/forge-cli-1b0daeaec047-2b3a44ca",
+    "startedAt": "2026-12-28T17:45:26.630Z",
+    "version": "0.180.0",
+    "versionText": "codex-cli 0.180.0",
+    "recipe": "codex-exec-imagegen/1",
+    "home": "CODEX_HOME",
+    "verifiedBefore": false,
+    "threadId": "01a2bdc1-d66d-7ae1-a4f3-a371dee5efd3"
+  },
+  "adoption": {
+    "method": "native-run-folder",
+    "source": "CODEX_HOME/generated_images/01a2bdc1-d66d-7ae1-a4f3-a371dee5efd3/exec-cdeac9f9-b715-4c34-af4a-77cdece36c56.png",
+    "sourceSha256": "b463b5c27e7b8f43a69176b055533d7f4b70af075ec7a7cb7cef5536af98e39a",
+    "sourceMtime": "2026-12-28T17:46:13Z",
+    "freshAfter": "2026-12-28T17:45:26.645Z",
+    "checks": [
+      "inside the CLI's own folder for this run",
+      "no symlink or junction",
+      "regular file of a sane size",
+      "newer than the run",
+      "magic bytes",
+      "decodes",
+      "exactly one output",
+      "exclusive copy with matching sha256"
+    ],
+    "finalAnswerNamesFile": true
+  },
+  "artifact": {
+    "path": "../../../../agent-scratch/454e7e1a-53f2-4f87-8676-8fefe168d2e9/la-test/storage/art/a379538a7f/work/1798479926-character/painting/generated.png",
+    "sha256": "b463b5c27e7b8f43a69176b055533d7f4b70af075ec7a7cb7cef5536af98e39a",
+    "bytes": 1167814,
+    "format": "PNG",
+    "size": [
+      1254,
+      1254
+    ]
+  }
+}

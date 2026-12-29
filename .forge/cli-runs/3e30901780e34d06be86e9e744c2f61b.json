@@ -1,0 +1,99 @@
+{
+  "schemaVersion": 2,
+  "provider": "openai",
+  "kind": "image",
+  "route": "codex-cli",
+  "requestedModel": "codex-image_gen",
+  "options": {
+    "tool": "image_gen"
+  },
+  "promptSha256": "2d03a1b9d94a690aff2759de159827a32fffad382142e779e871909841f60027",
+  "references": [
+    {
+      "sha256": "13a18569606a1d0271f0171b97c92155cce5b330956ced5d60a87c665d5a8108",
+      "bytes": 10307
+    },
+    {
+      "sha256": "f3c094e119eadf6e39a40e94edbd04ac40a80d6dec8b9f506512b31ea582663a",
+      "bytes": 539341
+    }
+  ],
+  "fingerprint": "8ee09216ca5a9b3fb6054cca657b07cacdc5bd5541c99620d20e6e1e12070a7e",
+  "estimate": {
+    "usd": 0.0,
+    "currency": "USD",
+    "pricesVersion": "2026-12-27",
+    "items": [],
+    "basis": "subscription quota call: no per-call USD price; counted by call caps"
+  },
+  "consent": {
+    "provider": "openai",
+    "model": "codex-image_gen",
+    "calls": 1,
+    "estimateUsd": 0.0,
+    "route": "codex-cli",
+    "quota": true,
+    "account": "the user's own Codex sign-in (ChatGPT)",
+    "note": "uses the subscription quota of that sign-in, never API credit"
+  },
+  "artSource": "host_image",
+  "execution": "execute",
+  "status": "done",
+  "outputDir": "../../../../agent-scratch/454e7e1a-53f2-4f87-8676-8fefe168d2e9/la-test/storage/art/a379538a7f/work/1798479926-character/sized-painting",
+  "receipt": {
+    "startedAt": "2026-12-28T17:46:21.741Z",
+    "submittedAt": "2026-12-28T17:46:21.770Z",
+    "completedAt": "2026-12-28T17:47:10.000Z",
+    "wallMs": 48260,
+    "providerMs": 48207,
+    "attempt": 1,
+    "purpose": "route_media image",
+    "toolVersion": "cli_media/1.1.2",
+    "outcomeCode": "ok"
+  },
+  "ledger": {
+    "projectDir": "../..",
+    "reservationId": "bd28e2a28ddc45a9bb9ebfdfccf9287b",
+    "status": "done"
+  },
+  "cliRun": {
+    "tool": "codex",
+    "runId": "3e30901780e34d06be86e9e744c2f61b",
+    "cwd": "<tmp>/forge-cli-3e30901780e3-cbaaf177",
+    "startedAt": "2026-12-28T17:46:21.741Z",
+    "version": "0.180.0",
+    "versionText": "codex-cli 0.180.0",
+    "recipe": "codex-exec-imagegen/1",
+    "home": "CODEX_HOME",
+    "verifiedBefore": true,
+    "threadId": "01a2bdc2-acfc-71b1-a148-043e2bf43eca"
+  },
+  "adoption": {
+    "method": "native-run-folder",
+    "source": "CODEX_HOME/generated_images/01a2bdc2-acfc-71b1-a148-043e2bf43eca/exec-fde74e0a-cc59-410e-9d37-aaa05022c841.png",
+    "sourceSha256": "6d49cc88b18e1a5520cc3709d501e3764b497beeaeec911e7c037e7ff5ef3aff",
+    "sourceMtime": "2026-12-28T17:47:06Z",
+    "freshAfter": "2026-12-28T17:46:21.775Z",
+    "checks": [
+      "inside the CLI's own folder for this run",
+      "no symlink or junction",
+      "regular file of a sane size",
+      "newer than the run",
+      "magic bytes",
+      "decodes",
+      "exactly one output",
+      "exclusive copy with matching sha256"
+    ],
+    "finalAnswerNamesFile": true
+  },
+  "artifact": {
+    "path": "../../../../agent-scratch/454e7e1a-53f2-4f87-8676-8fefe168d2e9/la-test/storage/art/a379538a7f/work/1798479926-character/sized-painting/generated.png",
+    "sha256": "6d49cc88b18e1a5520cc3709d501e3764b497beeaeec911e7c037e7ff5ef3aff",
+    "bytes": 1294139,
+    "format": "PNG",
+    "size": [
+      1536,
+      1024
+    ]
+  }
+}
