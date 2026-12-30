@@ -93,7 +93,7 @@ export function NewArt({ art, onBack, onStarted }) {
         )}
         <p className="la-send">
           {kind === 'effect'
-            ? 'Effects come from a built-in library made on your own device; nothing is sent anywhere. Your art stays in Möbius; nothing is published or shared.'
+            ? 'Your description is sent to your connected ChatGPT, which chooses the effect for you. The effect itself comes from a built-in library and is made on your own device. Your art stays in Möbius; nothing is published or shared.'
             : <>To paint, your description{like ? ' and the artwork you chose to match' : ''} {' '}
               {like ? 'are' : 'is'} sent to your connected ChatGPT, which makes the picture under your own account.
               Your finished art stays in Möbius; nothing is published or shared.</>}

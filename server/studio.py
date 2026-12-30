@@ -6,7 +6,7 @@ the gallery shows), clip-<name>.gif, strip.png (every frame in a row),
 sheet.png + sheet.json (one row a clip, for game engines), pack.zip and
 preview.png (what the agent looks at).
 """
-import base64, contextlib, fcntl, io, json, os, re, secrets, shutil, subprocess, sys, tempfile, time, urllib.error, urllib.request, zipfile
+import base64, contextlib, fcntl, hashlib, io, json, os, re, secrets, shutil, subprocess, sys, tempfile, time, urllib.error, urllib.request, zipfile
 from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw
@@ -72,12 +72,13 @@ _NODE = None
 
 def node_permission():
   """Node and the flag that turns on its permission model, found once. The agent's
-  drawing script runs under this model, so Node — enforced in its own binding
-  layer, not by a lock in the script — keeps it to the one job folder: it cannot
-  read or write any other file, start a program, or load native code or a worker.
-  A seccomp filter from server/sandbox.py wraps the same process to take the
-  network away at the kernel level (no socket of any kind), so the script runs in
-  a real OS-isolated worker with no network and no reach outside its folder."""
+  drawing script runs under this model as a first, in-runtime layer that keeps it
+  to the one job folder. The real boundary is the kernel's, installed by
+  server/sandbox.py before Node starts: Landlock confines every write to the job
+  folder and allows reads only of the system files Node needs to run (never the
+  owner's data or other artwork), and a seccomp filter takes the network away (no
+  socket of any kind). So the script runs in a real OS-isolated worker that can
+  reach nothing but its own job, with no network."""
   global _NODE
   if _NODE is None:
     node = shutil.which("node")
@@ -97,9 +98,11 @@ def node_permission():
 def node_draw(job, script, shape, init_cels, colors):
   """Run one drawing script in an OS-isolated Node worker, feeding it this job's
   own pixels and reading the changed pixels back. server/sandbox.py installs a
-  seccomp network block and then execs Node under its permission model, so the
-  script is confined to `job` with no network. LibreSprite is never given the
-  script. Returns the changed cels and what the script printed."""
+  kernel filesystem boundary (Landlock, writes confined to `job`, no reach into
+  the owner's data) and a seccomp network block, then execs Node under its
+  permission model, so the script is confined to `job` with no network.
+  LibreSprite is never given the script. Returns the changed cels and what the
+  script printed."""
   node, flag = node_permission()
   payload = {
     "width": shape["width"], "height": shape["height"], "frames": len(shape["durations"]),
@@ -112,7 +115,7 @@ def node_draw(job, script, shape, init_cels, colors):
   (job / "draw.js").write_text(before + "\n" + script + "\n" + after)
   began = time.monotonic()
   done = subprocess.run(
-    ["timeout", "-k", "2", str(RUN_SECONDS), sys.executable, str(HERE / "sandbox.py"), node, flag,
+    ["timeout", "-k", "2", str(RUN_SECONDS), sys.executable, str(HERE / "sandbox.py"), str(job), node, flag,
      f"--allow-fs-read={job}", f"--allow-fs-write={job}",
      str(job / "draw.js"), str(job / "in.json"), str(job / "out.json")],
     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
@@ -164,13 +167,38 @@ def locked(art_id, wait=True):
     yield ART / art_id
 
 
+ARTISTS = Path(os.environ["APP_STORAGE_DIR"]) / "artists"
+
+
+def _artist_key(chat_id):
+  return hashlib.sha256(chat_id.encode()).hexdigest()
+
+
+def bind_artist(folder, chat_id):
+  """Record, before the artist's first turn, that this chat paints this one
+  artwork (server/studio.py create sends the opening turn only after this).
+
+  The chat id also joins an append-only registry that outlives the artwork, so a
+  chat this app started as an artist stays known to be an artist even after its
+  piece is deleted. The registry is written first: if anything fails afterwards
+  the chat is still recognised as an artist, never mistaken for the owner."""
+  ARTISTS.mkdir(parents=True, exist_ok=True)
+  (ARTISTS / _artist_key(chat_id)).write_text("")
+  (folder / "chat").write_text(chat_id)
+
+
+def is_known_artist(chat_id):
+  """Whether this chat is one the app started as an artist (registry above)."""
+  return isinstance(chat_id, str) and bool(chat_id) and (ARTISTS / _artist_key(chat_id)).exists()
+
+
 def bound_artwork(caller_chat):
   """The one artwork this caller's artist chat was started for, if any.
 
-  Each artwork records the chat of the artist that paints it (server/studio.py
-  create). An artist therefore works only on its own piece: the server reads
-  the artwork from the caller, never from an id the tool call supplies, so a
-  confused or steered artist cannot reach into another artwork."""
+  Each artwork records the chat of the artist that paints it (bind_artist). An
+  artist therefore works only on its own piece: the server reads the artwork from
+  the caller, never from an id the tool call supplies, so a confused or steered
+  artist cannot reach into another artwork."""
   if not isinstance(caller_chat, str) or not caller_chat:
     return None
   for folder in ART.iterdir() if ART.is_dir() else ():
@@ -181,14 +209,21 @@ def bound_artwork(caller_chat):
 
 
 def _target(args, caller_chat):
-  """The artwork a draw/paint tool call acts on. An artist is pinned to its own
-  piece; the owner's own agent (no bound artwork) may name one with art_id."""
+  """The artwork a draw/paint tool call acts on.
+
+  An artist is pinned to its own piece and can reach no other. Only the owner's
+  own agent — a caller this app never started as an artist — may name one with
+  art_id. An artist whose identity does not match a current artwork (its piece
+  was deleted, or a stray call) is refused outright, never treated as the owner,
+  so it cannot borrow the owner's reach into other artwork."""
   bound = bound_artwork(caller_chat)
-  if bound is None:
-    return args.get("art_id")
-  if args.get("art_id") and args["art_id"] != bound:
-    raise Problem("This artist works only on its own artwork; leave out art_id.")
-  return bound
+  if bound is not None:
+    if args.get("art_id") and args["art_id"] != bound:
+      raise Problem("This artist works only on its own artwork; leave out art_id.")
+    return bound
+  if is_known_artist(caller_chat):
+    raise Problem("This artist has no artwork to work on.")
+  return args.get("art_id")
 
 
 def would_replace(folder, fresh):
@@ -600,20 +635,24 @@ def create(body):
     meta = new_artwork(title, prompt, body["kind"])
     if body.get("like"):  # the owner's "Same style as" choice, saved so only it is ever sent as a reference
       store(ART / meta["id"], {**meta, "like": str(body["like"])})
+    content = "\n".join([prompt, "", *brief, f"Artwork id: {meta['id']}"])
     try:
-      answer = _platform("/api/app-chats/start", {
-        "title": f"Art: {title}"[:120], "scope": f"art:{meta['id']}", "scope_label": title[:60], "recent_context": False,
-        "system_prompt": (HERE.parent / "artist.md").read_text(), "content": "\n".join([prompt, "", *brief, f"Artwork id: {meta['id']}"]),
-        "cid": f"art-{meta['id']}",
+      # Create the artist's chat with no opening turn, bind the artwork to it,
+      # and only then send the first turn. The artist is pinned to its one piece
+      # before it can act (_target), so it is never briefly unbound and mistaken
+      # for the owner. The scope keeps the chat out of the owner's recent context.
+      chat = _platform("/api/app-chats", {
+        "title": f"Art: {title}"[:120], "scope": f"art:{meta['id']}", "scope_label": title[:60],
+        "recent_context": False, "system_prompt": (HERE.parent / "artist.md").read_text(),
       })
+      bind_artist(ART / meta["id"], chat["id"])
+      _platform(f"/api/chats/{chat['id']}/messages", {"content": content, "cid": f"art-{meta['id']}"})
     except Problem:
       shutil.rmtree(ART / meta["id"], ignore_errors=True)
       if made:
         break
       raise
-    # A file of its own: the artist may already be painting and hold the lock.
-    (ART / meta["id"] / "chat").write_text(answer["chat_id"])
-    made.append({**meta, "chat_id": answer["chat_id"]})
+    made.append({**meta, "chat_id": chat["id"]})
   return {"art": made}
 
 
